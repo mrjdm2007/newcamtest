@@ -203,7 +203,8 @@ class MainActivity : Activity() {
         val modes = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(8)) }
         photoTab = TextView(this).apply { text = "PHOTO"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(18), dp(4), dp(18), dp(4)); setOnClickListener { setVideo(false) } }
         videoTab = TextView(this).apply { text = "VIDEO"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(18), dp(4), dp(18), dp(4)); setOnClickListener { setVideo(true) } }
-        highSpeedTab = TextView(this).apply { text = "120 FPS"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(14), dp(4), dp(14), dp(4)); setTextColor(txt); setOnClickListener { openHighSpeedMode() } }\n        modes.addView(photoTab); modes.addView(videoTab); modes.addView(highSpeedTab)
+        highSpeedTab = TextView(this).apply { text = "120 FPS"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(14), dp(4), dp(14), dp(4)); setTextColor(txt); setOnClickListener { openHighSpeedMode() } }
+        modes.addView(photoTab); modes.addView(videoTab); modes.addView(highSpeedTab)
         thumb = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = pillBg("#26262B", 12); clipToOutline = true; outlineProvider = ViewOutlineProvider.BACKGROUND
             setOnClickListener { lastUri?.let { u -> try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, if (lastIsVideo) "video/mp4" else "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (_: Exception) {} } } }
         shutter = View(this).apply {
