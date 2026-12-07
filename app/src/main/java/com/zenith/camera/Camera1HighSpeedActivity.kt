@@ -137,7 +137,7 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val high = if (CamcorderProfile.hasProfile(id, CamcorderProfile.QUALITY_HIGH_SPEED_1080P))
                     runCatching { CamcorderProfile.get(id, CamcorderProfile.QUALITY_HIGH_SPEED_1080P) }.getOrNull()
                 else null
-                val native120 = high != null && high.videoFrameRate >= 100 &&
+                val native120 = high != null && high.videoFrameRate == 120 &&
                     high.videoFrameWidth == 1920 && (high.videoFrameHeight == 1080 || high.videoFrameHeight == 1088)
                 val normal = if (CamcorderProfile.hasProfile(id, CamcorderProfile.QUALITY_1080P))
                     runCatching { CamcorderProfile.get(id, CamcorderProfile.QUALITY_1080P) }.getOrNull()
