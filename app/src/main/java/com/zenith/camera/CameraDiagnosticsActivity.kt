@@ -55,6 +55,7 @@ class CameraDiagnosticsActivity : Activity() {
         addOption(root, "4 · CAMCORDER PROFILE SWEEP", "Checks standard and OEM high-speed 720p/1080p profiles for every camera index") { runProfiles() }
         addOption(root, "5 · SENSOR / STREAM TIMINGS", "Output formats, 1080p minimum frame duration and stall duration from Camera2") { runStreamTimings() }
         addOption(root, "6 · CAMERA / VENDOR KEY AUDIT", "All camera IDs, logical-to-physical IDs, public request/result keys and exposed vendor keys") { runKeyAudit() }
+        addOption(root, "7 · OEM CUSTOM SESSION ACCESS AUDIT", "Checks whether this app is installed as a system app and whether the runtime exposes the OEM custom-session entry point") { runOemAccessAudit() }
 
         root.addView(Button(this).apply {
             text = "EXPORT COMBINED REPORT"
@@ -303,6 +304,45 @@ class CameraDiagnosticsActivity : Activity() {
             out.append("\nNon-android characteristic/vendor keys: ${vendor.joinToString().ifEmpty { "none exposed" }}\n")
         }
         out.append("\nPublic Camera2 APIs only; private/hidden OEM interfaces are not accessed.\n")
+        return out.toString()
+    }
+
+    private fun runOemAccessAudit(): String {
+        val out = StringBuilder("OEM CUSTOM CAMERA SESSION ACCESS AUDIT\\n")
+        val info = packageManager.getApplicationInfo(packageName, 0)
+        val source = info.sourceDir ?: "unknown"
+        val systemInstalled = source.startsWith("/system/") ||
+            source.startsWith("/product/") ||
+            source.startsWith("/system_ext/") ||
+            source.startsWith("/vendor/")
+        out.append("Package: $packageName\\n")
+        out.append("UID: ${android.os.Process.myUid()}\\n")
+        out.append("APK source: $source\\n")
+        out.append("Installed in system image: $systemInstalled\\n")
+        out.append("Application flags: 0x${Integer.toHexString(info.flags)}\\n")
+        out.append("Build fingerprint: ${Build.FINGERPRINT}\\n")
+        out.append("Build type: ${Build.TYPE}; tags: ${Build.TAGS}\\n")
+
+        val customMethods = runCatching {
+            android.hardware.camera2.CameraDevice::class.java.declaredMethods
+                .filter { it.name.contains("CustomCaptureSession", ignoreCase = true) }
+                .map { method ->
+                    "${method.name}(${method.parameterTypes.joinToString { it.simpleName }})"
+                }
+        }.getOrElse { listOf("Reflection blocked: ${it.javaClass.simpleName}: ${it.message}") }
+
+        out.append("CameraDevice custom-session methods visible to app: ")
+        out.append(customMethods.joinToString().ifEmpty { "none" })
+        out.append("\\n\\nInterpretation:\\n")
+        if (!systemInstalled) {
+            out.append("- Zenith is installed as a regular app under /data/app, not as a preinstalled system app.\\n")
+            out.append("- Android's OEM custom camera-session API is a System API intended for OEM/preinstalled camera apps; this app cannot legitimately invoke that path using the public SDK.\\n")
+        } else {
+            out.append("- APK is located in a system-image directory, but that alone does not prove it has the required signature/privileges or Motorola's custom mode identifier.\\n")
+        }
+        out.append("- A visible method name is not proof that invocation is permitted or that Motorola implements a usable 1080p120 mode.\\n")
+        out.append("- This test does not invoke hidden APIs, alter permissions, or claim that 120fps capture works.\\n")
+        out.append("- Next evidence required for actual OEM-path analysis: the exact stock Motorola Camera APK/build and a stock-camera 1080p120 sample with its metadata.\\n")
         return out.toString()
     }
 
