@@ -96,6 +96,13 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
             setOnClickListener { pickSlowMotion.launch(arrayOf("video/mp4", "video/*")) }
         }
         bottom.addView(importButton, LinearLayout.LayoutParams(-1, -2))
+        val diagnosticsButton = TextView(this).apply {
+            text = "RUN DEVICE CAPABILITY DIAGNOSTICS"
+            textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFFFFC107.toInt())
+            setPadding(dp(14), dp(12), dp(14), dp(6))
+            setOnClickListener { startActivity(Intent(this@Camera1HighSpeedActivity, CameraDiagnosticsActivity::class.java)) }
+        }
+        bottom.addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
