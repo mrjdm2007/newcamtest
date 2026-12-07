@@ -409,11 +409,9 @@ class MainActivity : Activity() {
     }
     private fun openHighSpeedMode() {
         if (engine.recording) return
-        val mainCameraId = engine.back.minByOrNull { abs(it.ratio - 1f) }?.logicalId
         engine.close()
         ui.postDelayed({
-            val intent = Intent(this, Camera1HighSpeedActivity::class.java)
-            startActivity(intent)
+            startActivity(Intent(this, HighSpeedMethodPickerActivity::class.java))
         }, 300)
     }
 
