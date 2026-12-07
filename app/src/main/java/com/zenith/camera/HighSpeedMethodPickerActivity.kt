@@ -32,7 +32,7 @@ class HighSpeedMethodPickerActivity : Activity() {
         fun option(title: String, desc: String, action: () -> Unit) {
             list.addView(Button(this).apply {
                 text = title; isAllCaps = false; textSize = 13f
-                setOnClickListener(action)
+                setOnClickListener { action() }
             }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(7) })
             list.addView(TextView(this).apply {
                 text = desc; textSize = 11f; setTextColor(0xFFAAAAAA.toInt())
