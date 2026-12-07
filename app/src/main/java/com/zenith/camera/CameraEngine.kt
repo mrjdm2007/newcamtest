@@ -258,6 +258,16 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
     }
 
     private fun base(b: CaptureRequest.Builder, l: Lens) {
+        if (highSpeedActive) {
+            // Keep constrained-high-speed requests to the controls accepted by the
+            // high-speed pipeline; avoid metering/flash/manual keys that can reject a batch.
+            highSpeed120Range(l)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+            b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+            b.set(CaptureRequest.SCALER_CROP_REGION, crop(l))
+            return
+        }
         val rs = chars(l).get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray<Range<Int>>()
         val t = if (mode == Mode.VIDEO) wantFps else 30
         if (highSpeedActive) {
