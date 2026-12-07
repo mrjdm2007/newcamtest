@@ -359,7 +359,19 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: throw IllegalStateException("Unknown video codec")
                 if (mime != "video/avc" && mime != "video/hevc") throw IllegalStateException("Unsupported codec: $mime (use H.264/H.265)")
                 extractor!!.selectTrack(track)
-                val outFormat = MediaFormat(inputFormat)
+                val outFormat = MediaFormat.createVideoFormat(
+                    mime,
+                    inputFormat.getInteger(MediaFormat.KEY_WIDTH),
+                    inputFormat.getInteger(MediaFormat.KEY_HEIGHT)
+                )
+                // Copy codec configuration required for encoded-sample passthrough.
+                listOf("csd-0", "csd-1", "csd-2").forEach { key ->
+                    if (inputFormat.containsKey(key)) inputFormat.getByteBuffer(key)?.let { outFormat.setByteBuffer(key, it.duplicate()) }
+                }
+                listOf("color-format", "profile", "level", "max-input-size", "bitrate",
+                    "color-standard", "color-transfer", "color-range").forEach { key ->
+                    if (inputFormat.containsKey(key)) runCatching { outFormat.setInteger(key, inputFormat.getInteger(key)) }
+                }
                 outFormat.setInteger(MediaFormat.KEY_FRAME_RATE, 120)
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val values = ContentValues().apply {
@@ -374,6 +386,31 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val rotation = inputFormat.getInteger("rotation-degrees")
                     if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) muxer!!.setOrientationHint(rotation)
                 }
+                // Measure the source timestamps first. OEM 120fps slow-motion clips are
+                // commonly stored on a 30fps playback timeline; divide those timestamps
+                // by four. If the source is already timestamped at 120fps, preserve its pace.
+                var sourceCount = 0L
+                var firstSourceUs = -1L
+                var lastSourceUs = -1L
+                while (true) {
+                    val pts = extractor!!.sampleTime
+                    if (pts < 0) break
+                    if (firstSourceUs < 0) firstSourceUs = pts
+                    lastSourceUs = pts
+                    sourceCount++
+                    if (!extractor!!.advance()) break
+                }
+                val sourceFps = if (lastSourceUs > firstSourceUs)
+                    (sourceCount - 1).toDouble() * 1_000_000.0 / (lastSourceUs - firstSourceUs) else 0.0
+                val speedUp = when {
+                    sourceFps in 20.0..50.0 -> 4L
+                    sourceFps in 100.0..140.0 -> 1L
+                    else -> throw IllegalStateException("Source timeline is " +
+                        String.format(Locale.US, "%.1f", sourceFps) +
+                        "fps; expected a 30fps slow-motion timeline or 120fps source.")
+                }
+                extractor!!.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                val firstOutputSourceUs = extractor!!.sampleTime
                 val outTrack = muxer!!.addTrack(outFormat)
                 muxer!!.start()
                 val maxInput = if (inputFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) inputFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(1024 * 1024) else 8 * 1024 * 1024
@@ -385,7 +422,8 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (size < 0) break
                     info.offset = 0
                     info.size = size
-                    info.presentationTimeUs = written * 1_000_000L / 120L
+                    val sourcePts = extractor!!.sampleTime
+                    info.presentationTimeUs = (sourcePts - firstOutputSourceUs).coerceAtLeast(0L) / speedUp
                     info.flags = extractor!!.sampleFlags
                     muxer!!.writeSampleData(outTrack, buffer, info)
                     written++
