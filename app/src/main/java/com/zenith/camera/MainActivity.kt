@@ -412,8 +412,7 @@ class MainActivity : Activity() {
         val mainCameraId = engine.back.minByOrNull { abs(it.ratio - 1f) }?.logicalId
         engine.close()
         ui.postDelayed({
-            val intent = Intent(this, HighSpeed120Activity::class.java)
-            mainCameraId?.let { intent.putExtra(HighSpeed120Activity.EXTRA_CAMERA_ID, it) }
+            val intent = Intent(this, Camera1HighSpeedActivity::class.java)
             startActivity(intent)
         }, 300)
     }
