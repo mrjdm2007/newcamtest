@@ -5,6 +5,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="true" />
     <application android:largeHeap="true" android:label="Zenith" android:icon="@mipmap/ic_launcher" android:theme="@style/Theme.Zenith">
         <activity android:name=".HighSpeed120Activity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".CameraDiagnosticsActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".Camera1HighSpeedActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
             <intent-filter>
