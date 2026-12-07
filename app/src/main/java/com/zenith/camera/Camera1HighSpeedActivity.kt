@@ -10,6 +10,8 @@ import android.media.CamcorderProfile
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaRecorder
+import android.media.MediaMuxer
+import java.nio.ByteBuffer
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
@@ -32,6 +34,7 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var surface: SurfaceView
     private lateinit var status: TextView
     private lateinit var button: TextView
+    private lateinit var importButton: TextView
     private var camera: Camera? = null
     private var recorder: MediaRecorder? = null
     private var profile: CamcorderProfile? = null
@@ -43,6 +46,10 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var fd: android.os.ParcelFileDescriptor? = null
     private var selectedFpsRange: IntArray? = null
     private val validator = Executors.newSingleThreadExecutor()
+
+    private val pickSlowMotion = registerForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
+        if (source != null) retimeSlowMotionClip(source)
+    }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it[Manifest.permission.CAMERA] == true && surfaceReady) probe()
@@ -82,6 +89,13 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         bottom.addView(status, LinearLayout.LayoutParams(-1, -2))
         bottom.addView(button, LinearLayout.LayoutParams(dp(76), dp(76)))
+        importButton = TextView(this).apply {
+            text = "IMPORT OEM SLOW-MOTION → NORMAL 120 FPS"
+            textSize = 12f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+            setOnClickListener { pickSlowMotion.launch(arrayOf("video/mp4", "video/*")) }
+        }
+        bottom.addView(importButton, LinearLayout.LayoutParams(-1, -2))
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
@@ -320,6 +334,87 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Re-times every encoded video sample to 1/120 s. This cannot create missing frames.
+     * Use only with a native OEM 120fps slow-motion source; audio is omitted intentionally.
+     */
+    private fun retimeSlowMotionClip(source: Uri) {
+        importButton.isEnabled = false
+        status.text = "Inspecting OEM clip…"
+        validator.execute {
+            var outputUri: Uri? = null
+            var muxer: MediaMuxer? = null
+            var extractor: MediaExtractor? = null
+            var inputFd: android.os.ParcelFileDescriptor? = null
+            var outputFd: android.os.ParcelFileDescriptor? = null
+            var written = 0L
+            var failure: String? = null
+            try {
+                inputFd = contentResolver.openFileDescriptor(source, "r") ?: throw IllegalStateException("Could not open selected video")
+                extractor = MediaExtractor()
+                extractor.setDataSource(inputFd!!.fileDescriptor)
+                val track = (0 until extractor!!.trackCount).firstOrNull { i ->
+                    extractor!!.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                } ?: throw IllegalStateException("Selected file has no video track")
+                val inputFormat = extractor!!.getTrackFormat(track)
+                val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: throw IllegalStateException("Unknown video codec")
+                if (mime != "video/avc" && mime != "video/hevc") throw IllegalStateException("Unsupported codec: $mime (use H.264/H.265)")
+                extractor!!.selectTrack(track)
+                val outFormat = MediaFormat(inputFormat)
+                outFormat.setInteger(MediaFormat.KEY_FRAME_RATE, 120)
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "ZEN_OEM_NORMAL_120_$stamp.mp4")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "DCIM/Camera")
+                }
+                outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Could not create output video")
+                outputFd = contentResolver.openFileDescriptor(outputUri!!, "w") ?: throw IllegalStateException("Could not open output video")
+                muxer = MediaMuxer(outputFd!!.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                if (inputFormat.containsKey("rotation-degrees")) {
+                    val rotation = inputFormat.getInteger("rotation-degrees")
+                    if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) muxer!!.setOrientationHint(rotation)
+                }
+                val outTrack = muxer!!.addTrack(outFormat)
+                muxer!!.start()
+                val maxInput = if (inputFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) inputFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(1024 * 1024) else 8 * 1024 * 1024
+                val buffer = ByteBuffer.allocateDirect(maxInput)
+                val info = android.media.MediaCodec.BufferInfo()
+                while (true) {
+                    buffer.clear()
+                    val size = extractor!!.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    info.offset = 0
+                    info.size = size
+                    info.presentationTimeUs = written * 1_000_000L / 120L
+                    info.flags = extractor!!.sampleFlags
+                    muxer!!.writeSampleData(outTrack, buffer, info)
+                    written++
+                    if (!extractor!!.advance()) break
+                }
+                if (written < 2) throw IllegalStateException("Source contains too few video frames")
+                muxer!!.stop()
+            } catch (t: Throwable) {
+                failure = t.message ?: t.javaClass.simpleName
+                outputUri?.let { runCatching { contentResolver.delete(it, null, null) } }
+                outputUri = null
+            } finally {
+                runCatching { muxer?.release() }; runCatching { extractor?.release() }
+                runCatching { inputFd?.close() }; runCatching { outputFd?.close() }
+            }
+            val saved = outputUri
+            runOnUiThread {
+                importButton.isEnabled = true
+                if (failure != null) {
+                    status.text = "Retiming failed: " + failure
+                    Toast.makeText(this, "Could not convert OEM clip", Toast.LENGTH_LONG).show()
+                } else {
+                    val duration = String.format(Locale.US, "%.2f", written / 120.0)
+                    status.text = "Saved normal-speed 120fps · " + written + " frames · " + duration + "s · " + saved
+                    Toast.makeText(this, "Converted " + written + " frames to 120fps", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     private fun releaseCamera() {
         runCatching { camera?.stopPreview(); camera?.release() }
         camera = null
