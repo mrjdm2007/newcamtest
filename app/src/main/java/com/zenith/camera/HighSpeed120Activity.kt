@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
@@ -51,6 +52,9 @@ class HighSpeed120Activity : ComponentActivity() {
     private var isRecording = false
     private var isReady = false
     private val cameraId by lazy { intent.getStringExtra(EXTRA_CAMERA_ID) }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) initializeCamera() else setStatus("Camera permission is required for 120 FPS mode.")
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -59,7 +63,7 @@ class HighSpeed120Activity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+            cameraPermission.launch(Manifest.permission.CAMERA)
         } else {
             initializeCamera()
         }
@@ -264,16 +268,6 @@ class HighSpeed120Activity : ComponentActivity() {
         status.text = "Finalizing video…"
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_CAMERA) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) initializeCamera()
-            else setStatus("Camera permission is required for 120 FPS mode.")
-        }
-    }
-
     override fun onPause() {
         if (isRecording) stopRecording()
         super.onPause()
@@ -286,6 +280,5 @@ class HighSpeed120Activity : ComponentActivity() {
 
     companion object {
         const val EXTRA_CAMERA_ID = "main_camera_id"
-        private const val REQUEST_CAMERA = 120
     }
 }
