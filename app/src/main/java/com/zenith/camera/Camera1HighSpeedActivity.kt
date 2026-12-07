@@ -32,6 +32,7 @@ import java.util.concurrent.Executors
 
 @Suppress("DEPRECATION")
 class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
+    companion object { const val EXTRA_METHOD = "camera1_method" }
     private lateinit var surface: SurfaceView
     private lateinit var status: TextView
     private lateinit var button: TextView
@@ -156,6 +157,14 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val containingRange = ranges
                     .filter { it[1] == 120000 && it[0] >= 30000 }
                     .maxByOrNull { it[0] }
+                val fixedRange = ranges.firstOrNull { it[0] == 120000 && it[1] == 120000 }
+                val variableRange = ranges.filter { it[1] == 120000 && it[0] in 1..119999 }.maxByOrNull { it[0] }
+                val requestedMethod = intent.getIntExtra(EXTRA_METHOD, 6)
+                val selectedRange = when (requestedMethod) {
+                    7 -> fixedRange
+                    8 -> variableRange
+                    else -> containingRange
+                }
                 val size = p.supportedPreviewSizes.orEmpty().firstOrNull {
                     it.width == 1920 && (it.height == 1080 || it.height == 1088)
                 }
@@ -169,15 +178,16 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 else null
                 // Manual path is only an experiment: a preview range containing 120 does not prove
                 // that MediaRecorder receives 120 distinct sensor frames. The saved file is checked.
-                val manual = !native120 && containingRange != null && size != null && normal != null
+                val manual = !native120 && selectedRange != null && size != null && normal != null
+                val methodAllowed = when (requestedMethod) { 6 -> native120; 7, 8 -> manual; else -> native120 || manual }
                 report = "Rear #" + id +
                     " · preview ranges " + ranges.joinToString { (it[0] / 1000).toString() + "–" + (it[1] / 1000) } +
                     " · 1080p preview " + (size != null) +
                     " · high-speed profile " + (high?.videoFrameRate?.toString() ?: "none")
-                if (native120 || manual) {
+                if (methodAllowed && (native120 || manual)) {
                     if (size != null) p.setPreviewSize(size.width, size.height)
                     p.setRecordingHint(true)
-                    if (containingRange != null) p.setPreviewFpsRange(containingRange[0], containingRange[1])
+                    if (selectedRange != null && manual) p.setPreviewFpsRange(selectedRange[0], selectedRange[1])
                     c.parameters = p
                     c.setPreviewDisplay(surface.holder)
                     c.startPreview()
@@ -185,11 +195,11 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                     legacyId = id
                     profile = if (native120) high else normal
                     manual120 = !native120
-                    selectedFpsRange = containingRange
+                    selectedFpsRange = selectedRange
                     status.text = "Camera1 #" + id + " ready · " +
                         if (native120) "high-speed recording profile " + high!!.videoFrameRate + "fps"
                         else "experimental 120-capable preview range " +
-                            (containingRange!![0] / 1000) + "–" + (containingRange[1] / 1000) + "fps"
+                            (selectedRange!![0] / 1000) + "–" + (selectedRange[1] / 1000) + "fps"
                     ready(true)
                     return
                 }
