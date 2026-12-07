@@ -3,6 +3,8 @@ package com.zenith.camera
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraCharacteristics
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -58,6 +60,77 @@ class HighSpeedMethodPickerActivity : Activity() {
                 text = pair.second; textSize = 11f; setTextColor(0xFFAAAAAA.toInt())
                 setPadding(dp(5), dp(2), dp(5), dp(2))
             })
+        }
+
+        val extraMethods = listOf(
+            "AE target 120–120 fps", "AE target 60–120 fps", "Highest advertised AE range",
+            "AE mode ON", "AE lock OFF", "Antibanding 50Hz", "Antibanding 60Hz",
+            "Video stabilization ON", "Optical stabilization ON", "Noise reduction OFF",
+            "Noise reduction FAST", "Edge enhancement OFF", "Edge enhancement FAST",
+            "Tone mapping FAST", "Hot-pixel correction OFF"
+        )
+        list.addView(TextView(this).apply {
+            text = "15 ADDITIONAL CAMERA2 CAPTURE-REQUEST EXPERIMENTS"
+            textSize = 16f; setTextColor(Color.WHITE); setPadding(0, dp(18), 0, dp(6))
+        })
+        list.addView(TextView(this).apply {
+            text = "Different camera capture-request controls, not more encoder presets. Each reports whether the device advertises the requested key or FPS range."
+            textSize = 11f; setTextColor(0xFFAAAAAA.toInt()); setPadding(0, 0, 0, dp(8))
+        })
+        extraMethods.forEachIndexed { index, name ->
+            list.addView(Button(this).apply {
+                text = "\${index + 16} · $name"
+                isAllCaps = false; textSize = 13f
+                setOnClickListener {
+                    startActivity(Intent(this@HighSpeedMethodPickerActivity, CodecMethodLabActivity::class.java)
+                        .putExtra(CodecMethodLabActivity.EXTRA_METHOD, index + 16))
+                }
+            }, LinearLayout.LayoutParams(-1, dp(49)).apply { topMargin = dp(7) })
+        }
+        list.addView(TextView(this).apply {
+            text = "CAMERA ID TEST MODE · ID 5 ONWARDS"
+            textSize = 16f; setTextColor(Color.WHITE); setPadding(0, dp(22), 0, dp(6))
+        })
+        list.addView(TextView(this).apply {
+            text = "Includes numeric camera IDs ≥5 and any camera at list position ≥5. Each listed camera gets all 30 tests."
+            textSize = 11f; setTextColor(0xFFAAAAAA.toInt()); setPadding(0, 0, 0, dp(8))
+        })
+        val manager = getSystemService(CameraManager::class.java)
+        val eligible = runCatching {
+            manager.cameraIdList.withIndex().filter { it.index >= 5 || (it.value.toIntOrNull()?.let { n -> n >= 5 } == true) }
+        }.getOrDefault(emptyList())
+        if (eligible.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "No camera IDs meet the 5+ ID/list-position rule on this device."
+                textSize = 12f; setTextColor(0xFFFFCC80.toInt()); setPadding(0, dp(8), 0, dp(8))
+            })
+        }
+        eligible.forEach { indexed ->
+            val id = indexed.value
+            val facing = runCatching {
+                when (manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)) {
+                    CameraCharacteristics.LENS_FACING_BACK -> "BACK"
+                    CameraCharacteristics.LENS_FACING_FRONT -> "FRONT"
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "EXTERNAL"
+                    else -> "UNKNOWN"
+                }
+            }.getOrDefault("UNKNOWN")
+            list.addView(TextView(this).apply {
+                text = "CAMERA ID $id · list position \${indexed.index} · $facing"
+                textSize = 14f; setTextColor(0xFF80CBC4.toInt()); setPadding(0, dp(14), 0, dp(4))
+            })
+            val allNames = methods.map { it.first } + extraMethods
+            allNames.forEachIndexed { index, name ->
+                list.addView(Button(this).apply {
+                    text = "ID $id · TEST \${index + 1} · $name"
+                    isAllCaps = false; textSize = 11f
+                    setOnClickListener {
+                        startActivity(Intent(this@HighSpeedMethodPickerActivity, CodecMethodLabActivity::class.java)
+                            .putExtra(CodecMethodLabActivity.EXTRA_METHOD, index + 1)
+                            .putExtra(CodecMethodLabActivity.EXTRA_CAMERA_ID, id))
+                    }
+                }, LinearLayout.LayoutParams(-1, dp(43)).apply { topMargin = dp(5) })
+            }
         }
         list.addView(Button(this).apply {
             text = "DEVICE CAPABILITY DIAGNOSTICS"
