@@ -62,37 +62,12 @@ class HighSpeedMethodPickerActivity : Activity() {
             })
         }
 
-        val extraMethods = listOf(
-            "AE target 120–120 fps", "AE target 60–120 fps", "Highest advertised AE range",
-            "AE mode ON", "AE lock OFF", "Antibanding 50Hz", "Antibanding 60Hz",
-            "Video stabilization ON", "Optical stabilization ON", "Noise reduction OFF",
-            "Noise reduction FAST", "Edge enhancement OFF", "Edge enhancement FAST",
-            "Tone mapping FAST", "Hot-pixel correction OFF"
-        )
-        list.addView(TextView(this).apply {
-            text = "15 ADDITIONAL CAMERA2 CAPTURE-REQUEST EXPERIMENTS"
-            textSize = 16f; setTextColor(Color.WHITE); setPadding(0, dp(18), 0, dp(6))
-        })
-        list.addView(TextView(this).apply {
-            text = "Different camera capture-request controls, not more encoder presets. Each reports whether the device advertises the requested key or FPS range."
-            textSize = 11f; setTextColor(0xFFAAAAAA.toInt()); setPadding(0, 0, 0, dp(8))
-        })
-        extraMethods.forEachIndexed { index, name ->
-            list.addView(Button(this).apply {
-                text = "\${index + 16} · $name"
-                isAllCaps = false; textSize = 13f
-                setOnClickListener {
-                    startActivity(Intent(this@HighSpeedMethodPickerActivity, CodecMethodLabActivity::class.java)
-                        .putExtra(CodecMethodLabActivity.EXTRA_METHOD, index + 16))
-                }
-            }, LinearLayout.LayoutParams(-1, dp(49)).apply { topMargin = dp(7) })
-        }
         list.addView(TextView(this).apply {
             text = "CAMERA ID TEST MODE · ID 5 ONWARDS"
             textSize = 16f; setTextColor(Color.WHITE); setPadding(0, dp(22), 0, dp(6))
         })
         list.addView(TextView(this).apply {
-            text = "Includes numeric camera IDs ≥5 and any camera at list position ≥5. Each listed camera gets all 30 tests."
+            text = "Includes numeric camera IDs ≥5 and any camera at list position ≥5. Each listed camera gets the existing 15 encoder tests."
             textSize = 11f; setTextColor(0xFFAAAAAA.toInt()); setPadding(0, 0, 0, dp(8))
         })
         val manager = getSystemService(CameraManager::class.java)
@@ -119,7 +94,7 @@ class HighSpeedMethodPickerActivity : Activity() {
                 text = "CAMERA ID $id · list position \${indexed.index} · $facing"
                 textSize = 14f; setTextColor(0xFF80CBC4.toInt()); setPadding(0, dp(14), 0, dp(4))
             })
-            val allNames = methods.map { it.first } + extraMethods
+            val allNames = methods.map { it.first }
             allNames.forEachIndexed { index, name ->
                 list.addView(Button(this).apply {
                     text = "ID $id · TEST \${index + 1} · $name"
