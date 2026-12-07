@@ -407,7 +407,16 @@ class MainActivity : Activity() {
         ratioBtn.visibility = if (video && vertical) View.GONE else View.VISIBLE
         grid.visibility = if (video && vertical && grid.style >= 2) View.GONE else View.VISIBLE
     }
-    private fun openHighSpeedMode() {\n        if (engine.recording) return\n        val mainCameraId = engine.back.minByOrNull { abs(it.ratio - 1f) }?.logicalId\n        engine.close()\n        ui.postDelayed({\n            val intent = Intent(this, HighSpeed120Activity::class.java)\n            mainCameraId?.let { intent.putExtra(HighSpeed120Activity.EXTRA_CAMERA_ID, it) }\n            startActivity(intent)\n        }, 300)\n    }\n\n    private fun setVideo(v: Boolean) {
+    private fun openHighSpeedMode() {
+        if (engine.recording) return
+        val mainCameraId = engine.back.minByOrNull { abs(it.ratio - 1f) }?.logicalId
+        engine.close()
+        ui.postDelayed({
+            val intent = Intent(this, HighSpeed120Activity::class.java)
+            mainCameraId?.let { intent.putExtra(HighSpeed120Activity.EXTRA_CAMERA_ID, it) }
+            startActivity(intent)
+        }, 300)
+    }\n\n    private fun setVideo(v: Boolean) {
         if (engine.recording) return
         video = v; photoTab.setTextColor(if (v) dim else accent); videoTab.setTextColor(if (v) accent else dim)
         fpsBtn.visibility = if (v) View.VISIBLE else View.GONE; hdrBtn.visibility = if (v) View.GONE else View.VISIBLE
