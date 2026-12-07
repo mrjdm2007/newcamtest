@@ -178,8 +178,9 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 else null
                 // Manual path is only an experiment: a preview range containing 120 does not prove
                 // that MediaRecorder receives 120 distinct sensor frames. The saved file is checked.
-                val manual = !native120 && selectedRange != null && size != null && normal != null
-                val methodAllowed = when (requestedMethod) { 6 -> native120; 7, 8 -> manual; else -> native120 || manual }
+                val useNativeProfile = requestedMethod == 6 && native120
+                val manual = requestedMethod in 7..8 && selectedRange != null && size != null && normal != null
+                val methodAllowed = when (requestedMethod) { 6 -> useNativeProfile; 7, 8 -> manual; else -> native120 || (selectedRange != null && size != null && normal != null) }
                 report = "Rear #" + id +
                     " · preview ranges " + ranges.joinToString { (it[0] / 1000).toString() + "–" + (it[1] / 1000) } +
                     " · 1080p preview " + (size != null) +
@@ -193,11 +194,11 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                     c.startPreview()
                     camera = c
                     legacyId = id
-                    profile = if (native120) high else normal
-                    manual120 = !native120
+                    profile = if (useNativeProfile) high else normal
+                    manual120 = !useNativeProfile
                     selectedFpsRange = selectedRange
                     status.text = "Camera1 #" + id + " ready · " +
-                        if (native120) "high-speed recording profile " + high!!.videoFrameRate + "fps"
+                        if (useNativeProfile) "OEM high-speed recording profile " + high!!.videoFrameRate + "fps"
                         else "experimental 120-capable preview range " +
                             (selectedRange!![0] / 1000) + "–" + (selectedRange[1] / 1000) + "fps"
                     ready(true)
