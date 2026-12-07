@@ -119,7 +119,9 @@ class Camera2MethodActivity : Activity(), SurfaceHolder.Callback {
         if (camera != null) return
         val manager = getSystemService(CameraManager::class.java)
         try {
-            val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
+            val id = manager.cameraIdList
+                .filter { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
+                .maxByOrNull { id -> manager.getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.let { it.width.toLong() * it.height } ?: 0L }
                 ?: throw IllegalStateException("No rear Camera2 ID is exposed")
             cameraId = id
             val chars = manager.getCameraCharacteristics(id)
@@ -150,9 +152,9 @@ class Camera2MethodActivity : Activity(), SurfaceHolder.Callback {
                     val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toList().orEmpty()
                     if (CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in caps)
                         throw IllegalStateException("MANUAL_SENSOR capability is not advertised")
-                    val frameRange = chars.get(CameraCharacteristics.SENSOR_INFO_FRAME_DURATION_RANGE)
-                    if (frameRange != null && frameRange.upper < 8_333_333L)
-                        throw IllegalStateException("Sensor frame-duration range does not permit 8.33ms")
+                    val minFrameDuration = runCatching { map.getOutputMinFrameDuration(MediaRecorder::class.java, chosenSize) }.getOrDefault(0L)
+                    if (minFrameDuration > 8_333_333L)
+                        throw IllegalStateException("1080p MediaRecorder stream minimum frame duration is ${minFrameDuration}ns, slower than 120fps")
                 }
             }
             status.text = "Opening rear Camera2 $id · $chosenSize · ${chosenRange ?: "manual 8.33ms"}"
