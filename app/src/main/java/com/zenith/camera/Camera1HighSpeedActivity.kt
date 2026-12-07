@@ -472,6 +472,11 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
         ready(false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (surfaceReady && camera == null && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) probe()
+    }
+
     override fun onPause() {
         if (recording) stopRec()
         releaseCamera()
