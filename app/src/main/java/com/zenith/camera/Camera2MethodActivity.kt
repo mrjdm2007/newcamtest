@@ -157,7 +157,7 @@ class Camera2MethodActivity : Activity(), SurfaceHolder.Callback {
             }
             status.text = "Opening rear Camera2 $id · $chosenSize · ${chosenRange ?: "manual 8.33ms"}"
             manager.openCamera(id, object : CameraDevice.StateCallback() {
-                override fun onOpened(device: CameraDevice) { camera = device; status.text = "Preparing ${methodName()}…"; if (isFinishing) device.close() }
+                override fun onOpened(device: CameraDevice) { camera = device; preview.holder.setFixedSize(chosenSize.width, chosenSize.height); recordButton.isEnabled = true; recordButton.alpha = 1f; status.text = "Ready to attempt ${methodName()} · tap record"; if (isFinishing) device.close() }
                 override fun onDisconnected(device: CameraDevice) { device.close(); camera = null; status.text = "Camera disconnected." }
                 override fun onError(device: CameraDevice, error: Int) { device.close(); camera = null; status.text = "Camera2 open error: $error" }
             }, null)
@@ -177,8 +177,9 @@ class Camera2MethodActivity : Activity(), SurfaceHolder.Callback {
             ?: throw IllegalStateException("Could not create MediaStore output")
         pfd = contentResolver.openFileDescriptor(outputUri!!, "w")
             ?: throw IllegalStateException("Could not open output file")
-        val mr = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+        val mr = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
         recorder = mr
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) mr.setAudioSource(MediaRecorder.AudioSource.MIC)
         mr.setVideoSource(MediaRecorder.VideoSource.SURFACE)
         mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         mr.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
@@ -186,7 +187,6 @@ class Camera2MethodActivity : Activity(), SurfaceHolder.Callback {
         mr.setVideoFrameRate(120)
         mr.setVideoEncodingBitRate(50_000_000)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
             mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             mr.setAudioEncodingBitRate(128_000)
             mr.setAudioSamplingRate(48000)
