@@ -60,13 +60,13 @@ class CodecMethodLabActivity : Activity() {
     }
     override fun onCreate(b:Bundle?) {
         super.onCreate(b)
-        method=intent.getIntExtra(EXTRA_METHOD,1).coerceIn(1,30)
+        method=intent.getIntExtra(EXTRA_METHOD,1).coerceIn(1,15)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
         preview=SurfaceView(this); root.addView(preview,FrameLayout.LayoutParams(-1,-1))
-        root.addView(TextView(this).apply{text="‹  TEST $method/30 · CAMERA ID "+(intent.getStringExtra(EXTRA_CAMERA_ID) ?: "AUTO");setTextColor(-1);textSize=14f;setPadding(dp(16),dp(14),0,dp(14));setBackgroundColor(0x99000000.toInt());setOnClickListener{finish()}},FrameLayout.LayoutParams(-1,dp(52),Gravity.TOP))
+        root.addView(TextView(this).apply{text="‹  TEST $method/15 · CAMERA ID "+(intent.getStringExtra(EXTRA_CAMERA_ID) ?: "AUTO");setTextColor(-1);textSize=14f;setPadding(dp(16),dp(14),0,dp(14));setBackgroundColor(0x99000000.toInt());setOnClickListener{finish()}},FrameLayout.LayoutParams(-1,dp(52),Gravity.TOP))
         val panel=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER;setPadding(dp(14),dp(14),dp(14),dp(20));setBackgroundColor(0xAA000000.toInt())}
-        status=TextView(this).apply{text=(if(method<=15) cfg().title else "Camera2 capture-request profile $method")+"\nDirect MediaCodec input-surface test · requested 1080p120";setTextColor(-1);textSize=12f;gravity=Gravity.CENTER;setPadding(0,0,0,dp(12))}
+        status=TextView(this).apply{text=cfg().title+"\nDirect MediaCodec input-surface test · requested 1080p120";setTextColor(-1);textSize=12f;gravity=Gravity.CENTER;setPadding(0,0,0,dp(12))}
         button=TextView(this).apply{text="●";textSize=30f;gravity=Gravity.CENTER;setTextColor(-1);background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(0xFFE53935.toInt())};isEnabled=false;alpha=.4f;setOnClickListener{if(recording.get())stopRec()else startRec()}}
         panel.addView(status);panel.addView(button,LinearLayout.LayoutParams(dp(76),dp(76)));root.addView(panel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));setContentView(root)
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.CAMERA),1501) else preview.post{openCam()}
@@ -83,37 +83,6 @@ class CodecMethodLabActivity : Activity() {
                 override fun onError(d:CameraDevice,e:Int){d.close();camera=null;status.text="Camera open error $e"}
             },null)
         }catch(t:Throwable){status.text="CAMERA_OPEN: "+t.javaClass.simpleName+": "+t.message}
-    }
-
-    private fun applyAdditionalProfile(builder: CaptureRequest.Builder, cameraId: String): String {
-        if (method <= 15) return "Encoder-only test · standard Camera2 request"
-        val manager = getSystemService(CameraManager::class.java)
-        val chars = manager.getCameraCharacteristics(cameraId)
-        val keys = chars.getAvailableCaptureRequestKeys().toSet()
-        val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.toList() ?: emptyList()
-        fun <T> setIfSupported(key: CaptureRequest.Key<T>, value: T, label: String): String {
-            if (!keys.contains(key)) return "$label: UNSUPPORTED"
-            return runCatching { builder.set(key, value); "$label: applied" }
-                .getOrElse { "$label: rejected (${it.javaClass.simpleName})" }
-        }
-        return when (method) {
-            16 -> { val r=ranges.firstOrNull { it.lower==120 && it.upper==120 } ?: return "AE 120–120 NOT ADVERTISED · $ranges"; setIfSupported(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,r,"AE 120–120") }
-            17 -> { val r=ranges.firstOrNull { it.lower==60 && it.upper==120 } ?: return "AE 60–120 NOT ADVERTISED · $ranges"; setIfSupported(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,r,"AE 60–120") }
-            18 -> { val r=ranges.maxByOrNull { it.upper } ?: return "No AE ranges advertised"; setIfSupported(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,r,"Highest AE range $r") }
-            19 -> setIfSupported(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON,"AE mode ON")
-            20 -> setIfSupported(CaptureRequest.CONTROL_AE_LOCK,false,"AE lock OFF")
-            21 -> setIfSupported(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ,"Antibanding 50Hz")
-            22 -> setIfSupported(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_60HZ,"Antibanding 60Hz")
-            23 -> { val a=chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)?.toList() ?: emptyList(); if(!a.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON)) "Video stabilization ON NOT ADVERTISED · $a" else setIfSupported(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON,"Video stabilization ON") }
-            24 -> { val a=chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.toList() ?: emptyList(); if(!a.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)) "OIS ON NOT ADVERTISED · $a" else setIfSupported(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,"OIS ON") }
-            25 -> setIfSupported(CaptureRequest.NOISE_REDUCTION_MODE,CaptureRequest.NOISE_REDUCTION_MODE_OFF,"Noise reduction OFF")
-            26 -> setIfSupported(CaptureRequest.NOISE_REDUCTION_MODE,CaptureRequest.NOISE_REDUCTION_MODE_FAST,"Noise reduction FAST")
-            27 -> setIfSupported(CaptureRequest.EDGE_MODE,CaptureRequest.EDGE_MODE_OFF,"Edge mode OFF")
-            28 -> setIfSupported(CaptureRequest.EDGE_MODE,CaptureRequest.EDGE_MODE_FAST,"Edge mode FAST")
-            29 -> setIfSupported(CaptureRequest.TONEMAP_MODE,CaptureRequest.TONEMAP_MODE_FAST,"Tone map FAST")
-            30 -> setIfSupported(CaptureRequest.HOT_PIXEL_MODE,CaptureRequest.HOT_PIXEL_MODE_OFF,"Hot pixel correction OFF")
-            else -> "Unknown profile"
-        }
     }
 
     private fun encoderInfo(c:Cfg):MediaCodecInfo{
@@ -149,9 +118,8 @@ class CodecMethodLabActivity : Activity() {
             d.createCaptureSession(listOf(ps,input!!),object:CameraCaptureSession.StateCallback(){
                 override fun onConfigured(s:CameraCaptureSession){session=s;try{
                     val rb=d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply{addTarget(ps);addTarget(input!!);set(CaptureRequest.CONTROL_MODE,CameraMetadata.CONTROL_MODE_AUTO)}
-                    val profile=applyAdditionalProfile(rb,d.id)
                     val req=rb.build()
-                    s.setRepeatingRequest(req,null,null);recording.set(true);button.text="■";status.text="Recording via "+info.name+"\nCamera ID "+d.id+"\n"+profile+"\nSensor fps is measured, not assumed.";drainOutput()
+                    s.setRepeatingRequest(req,null,null);recording.set(true);button.text="■";status.text="Recording via "+info.name+"\nCamera ID "+d.id+"\nSensor fps is measured, not assumed.";drainOutput()
                 }catch(t:Throwable){status.text="SESSION_START: "+t.javaClass.simpleName+": "+t.message;cleanup(true)}}
                 override fun onConfigureFailed(s:CameraCaptureSession){status.text="SESSION_CONFIGURE: preview + encoder surface rejected";s.close();cleanup(true)}
             },null)
