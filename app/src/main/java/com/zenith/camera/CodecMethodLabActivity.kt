@@ -89,7 +89,7 @@ class CodecMethodLabActivity : Activity() {
         if (method <= 15) return "Encoder-only test · standard Camera2 request"
         val manager = getSystemService(CameraManager::class.java)
         val chars = manager.getCameraCharacteristics(cameraId)
-        val keys = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_REQUEST_KEYS)?.toSet() ?: emptySet()
+        val keys = chars.getAvailableCaptureRequestKeys().toSet()
         val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.toList() ?: emptyList()
         fun <T> setIfSupported(key: CaptureRequest.Key<T>, value: T, label: String): String {
             if (!keys.contains(key)) return "$label: UNSUPPORTED"
