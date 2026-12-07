@@ -64,7 +64,7 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
     @Volatile var orientation = 0
     @Volatile var look: ColorMatrix? = null
     @Volatile var previewMax = 1280; @Volatile var jpegQ = 95
-    @Volatile var flash = 0; @Volatile var night = false; @Volatile var antiband = 3   // flash: 0 off, 1 auto, 2 on, 3 torch
+    @JvmField @Volatile var flash = 0; @JvmField @Volatile var night = false; @JvmField @Volatile var antiband = 3   // flash: 0 off, 1 auto, 2 on, 3 torch
     private var faceAf: MeteringRectangle? = null
     @Volatile var hdr = false
     private var hdrWant = false; private val hdrShots = mutableListOf<ByteArray>()
