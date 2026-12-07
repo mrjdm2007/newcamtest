@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,44 +23,41 @@ class HighSpeedMethodPickerActivity : Activity() {
             textSize = 18f; setTextColor(Color.WHITE)
         })
         root.addView(TextView(this).apply {
-            text = "Each option launches a separate capture attempt. Record a short clip, stop it, and check the reported encoded frame rate. Unsupported methods will show why they were rejected."
+            text = "15 NEW DIRECT-ENCODER EXPERIMENTS. The previous eight Camera1/Camera2/CameraX + MediaRecorder methods are retired and are not selectable here. These tests use a direct MediaCodec input surface instead. The camera sensor still uses Android's public Camera2 stream, so encoder settings cannot force a sensor rate the HAL does not deliver."
             textSize = 12f; setTextColor(0xFFAAAAAA.toInt()); setPadding(0, dp(8), 0, dp(10))
         })
         val scroll = ScrollView(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun option(title: String, desc: String, action: () -> Unit) {
+        val methods = listOf(
+            "AVC hardware · default surface encoder" to "Direct AVC hardware encoder, 1080p120 format request.",
+            "HEVC hardware · default surface encoder" to "Direct HEVC hardware encoder, separate codec path.",
+            "AVC High profile" to "AVC High profile if the encoder advertises it at 1080p120.",
+            "HEVC Main profile" to "HEVC Main profile if supported at the requested size and rate.",
+            "AVC constant bitrate" to "AVC with CBR mode; isolates rate-control behavior.",
+            "AVC variable bitrate" to "AVC with VBR mode; separate rate-control configuration.",
+            "AVC constant-quality mode" to "AVC CQ mode, only if the encoder exposes it.",
+            "HEVC constant bitrate" to "HEVC with CBR mode.",
+            "HEVC variable bitrate" to "HEVC with VBR mode.",
+            "HEVC constant-quality mode" to "HEVC CQ mode, only if exposed.",
+            "AVC low-latency mode" to "Requests the codec low-latency operating mode.",
+            "HEVC low-latency mode" to "Requests HEVC low-latency operating mode.",
+            "AVC 240fps operating-rate hint" to "Requests 120fps output with a 240fps codec operating-rate hint.",
+            "HEVC 240fps operating-rate hint" to "Same higher operating-rate hint on the HEVC encoder.",
+            "AVC software encoder fallback" to "Tests a software AVC encoder separately from hardware codecs."
+        )
+        methods.forEachIndexed { index, pair ->
             list.addView(Button(this).apply {
-                text = title; isAllCaps = false; textSize = 13f
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(7) })
+                text = "${index + 1} · ${pair.first}"
+                isAllCaps = false; textSize = 13f
+                setOnClickListener {
+                    startActivity(Intent(this@HighSpeedMethodPickerActivity, CodecMethodLabActivity::class.java)
+                        .putExtra(CodecMethodLabActivity.EXTRA_METHOD, index + 1))
+                }
+            }, LinearLayout.LayoutParams(-1, dp(49)).apply { topMargin = dp(7) })
             list.addView(TextView(this).apply {
-                text = desc; textSize = 11f; setTextColor(0xFFAAAAAA.toInt())
+                text = pair.second; textSize = 11f; setTextColor(0xFFAAAAAA.toInt())
                 setPadding(dp(5), dp(2), dp(5), dp(2))
             })
-        }
-        option("1 · Camera2 constrained high-speed", "Uses createConstrainedHighSpeedCaptureSession and a 1080p120 request list.") {
-            startActivity(Intent(this, Camera2MethodActivity::class.java).putExtra(Camera2MethodActivity.EXTRA_METHOD, 1))
-        }
-        option("2 · Camera2 fixed AE 120", "Uses a regular Camera2 recording session with [120,120] AE target FPS range.") {
-            startActivity(Intent(this, Camera2MethodActivity::class.java).putExtra(Camera2MethodActivity.EXTRA_METHOD, 2))
-        }
-        option("3 · Camera2 variable AE to 120", "Uses a regular Camera2 session with an advertised variable AE range ending at 120.") {
-            startActivity(Intent(this, Camera2MethodActivity::class.java).putExtra(Camera2MethodActivity.EXTRA_METHOD, 3))
-        }
-        option("4 · Camera2 manual sensor timing", "Requests AE off and 8.33ms sensor frame duration in a regular recording session.") {
-            startActivity(Intent(this, Camera2MethodActivity::class.java).putExtra(Camera2MethodActivity.EXTRA_METHOD, 4))
-        }
-        option("5 · CameraX high-speed session", "Uses the existing CameraX HighSpeedVideoSessionConfig implementation.") {
-            startActivity(Intent(this, HighSpeed120Activity::class.java))
-        }
-        option("6 · Camera1 OEM high-speed profile", "Uses the legacy camera's QUALITY_HIGH_SPEED_1080P profile only.") {
-            startActivity(Intent(this, Camera1HighSpeedActivity::class.java).putExtra(Camera1HighSpeedActivity.EXTRA_METHOD, 6))
-        }
-        option("7 · Camera1 fixed 120 preview range", "Uses Camera1 only if the HAL exposes an exact fixed [120,120] preview FPS range.") {
-            startActivity(Intent(this, Camera1HighSpeedActivity::class.java).putExtra(Camera1HighSpeedActivity.EXTRA_METHOD, 7))
-        }
-        option("8 · Camera1 variable range to 120", "Uses Camera1 with an advertised variable preview FPS range whose upper bound is 120.") {
-            startActivity(Intent(this, Camera1HighSpeedActivity::class.java).putExtra(Camera1HighSpeedActivity.EXTRA_METHOD, 8))
         }
         list.addView(Button(this).apply {
             text = "DEVICE CAPABILITY DIAGNOSTICS"
