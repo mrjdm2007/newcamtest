@@ -66,7 +66,7 @@ class CodecMethodLabActivity : Activity() {
         preview=SurfaceView(this); root.addView(preview,FrameLayout.LayoutParams(-1,-1))
         root.addView(TextView(this).apply{text="‹  TEST $method/30 · CAMERA ID "+(intent.getStringExtra(EXTRA_CAMERA_ID) ?: "AUTO");setTextColor(-1);textSize=14f;setPadding(dp(16),dp(14),0,dp(14));setBackgroundColor(0x99000000.toInt());setOnClickListener{finish()}},FrameLayout.LayoutParams(-1,dp(52),Gravity.TOP))
         val panel=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER;setPadding(dp(14),dp(14),dp(14),dp(20));setBackgroundColor(0xAA000000.toInt())}
-        status=TextView(this).apply{text=cfg().title+"\nDirect MediaCodec input-surface test · requested 1080p120";setTextColor(-1);textSize=12f;gravity=Gravity.CENTER;setPadding(0,0,0,dp(12))}
+        status=TextView(this).apply{text=(if(method<=15) cfg().title else "Camera2 capture-request profile $method")+"\nDirect MediaCodec input-surface test · requested 1080p120";setTextColor(-1);textSize=12f;gravity=Gravity.CENTER;setPadding(0,0,0,dp(12))}
         button=TextView(this).apply{text="●";textSize=30f;gravity=Gravity.CENTER;setTextColor(-1);background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(0xFFE53935.toInt())};isEnabled=false;alpha=.4f;setOnClickListener{if(recording.get())stopRec()else startRec()}}
         panel.addView(status);panel.addView(button,LinearLayout.LayoutParams(dp(76),dp(76)));root.addView(panel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));setContentView(root)
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.CAMERA),1501) else preview.post{openCam()}
@@ -94,7 +94,7 @@ class CodecMethodLabActivity : Activity() {
         fun <T> setIfSupported(key: CaptureRequest.Key<T>, value: T, label: String): String {
             if (!keys.contains(key)) return "$label: UNSUPPORTED"
             return runCatching { builder.set(key, value); "$label: applied" }
-                .getOrElse { "$label: rejected (\${it.javaClass.simpleName})" }
+                .getOrElse { "$label: rejected (${it.javaClass.simpleName})" }
         }
         return when (method) {
             16 -> { val r=ranges.firstOrNull { it.lower==120 && it.upper==120 } ?: return "AE 120–120 NOT ADVERTISED · $ranges"; setIfSupported(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,r,"AE 120–120") }
