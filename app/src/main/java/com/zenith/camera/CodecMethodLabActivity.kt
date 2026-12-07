@@ -55,7 +55,8 @@ class CodecMethodLabActivity : Activity() {
         12->Cfg("HEVC low-latency",MediaFormat.MIMETYPE_VIDEO_HEVC,50_000_000,lowLatency=true)
         13->Cfg("AVC 240fps operating-rate",MediaFormat.MIMETYPE_VIDEO_AVC,70_000_000,opRate=240)
         14->Cfg("HEVC 240fps operating-rate",MediaFormat.MIMETYPE_VIDEO_HEVC,70_000_000,opRate=240)
-        else->Cfg("AVC software fallback",MediaFormat.MIMETYPE_VIDEO_AVC,20_000_000,software=true)
+        15->Cfg("AVC software fallback",MediaFormat.MIMETYPE_VIDEO_AVC,20_000_000,software=true)
+        else->Cfg("AVC hardware default · Camera2 profile",MediaFormat.MIMETYPE_VIDEO_AVC,50_000_000)
     }
     override fun onCreate(b:Bundle?) {
         super.onCreate(b)
