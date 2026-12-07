@@ -46,7 +46,7 @@ class MainActivity : Activity() {
     private val meterTick = object : Runnable { override fun run() { meter.scaleY = (engine.audioLevel() / 32767f).coerceIn(0.02f, 1f); ui.postDelayed(this, 90) } }
     private val chips = mutableListOf<TextView>()
     private lateinit var shutter: View; private lateinit var thumb: ImageView; private lateinit var timer: TextView
-    private lateinit var photoTab: TextView; private lateinit var videoTab: TextView
+    private lateinit var photoTab: TextView; private lateinit var videoTab: TextView; private lateinit var highSpeedTab: TextView
     private lateinit var orient: OrientationEventListener
     private val ui = Handler(Looper.getMainLooper())
     private val pills = mutableListOf<Pair<TextView, Float>>()
@@ -203,7 +203,7 @@ class MainActivity : Activity() {
         val modes = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(8)) }
         photoTab = TextView(this).apply { text = "PHOTO"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(18), dp(4), dp(18), dp(4)); setOnClickListener { setVideo(false) } }
         videoTab = TextView(this).apply { text = "VIDEO"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(18), dp(4), dp(18), dp(4)); setOnClickListener { setVideo(true) } }
-        modes.addView(photoTab); modes.addView(videoTab)
+        highSpeedTab = TextView(this).apply { text = "120 FPS"; textSize = 13f; letterSpacing = 0.15f; setPadding(dp(14), dp(4), dp(14), dp(4)); setTextColor(txt); setOnClickListener { openHighSpeedMode() } }\n        modes.addView(photoTab); modes.addView(videoTab); modes.addView(highSpeedTab)
         thumb = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = pillBg("#26262B", 12); clipToOutline = true; outlineProvider = ViewOutlineProvider.BACKGROUND
             setOnClickListener { lastUri?.let { u -> try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, if (lastIsVideo) "video/mp4" else "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (_: Exception) {} } } }
         shutter = View(this).apply {
@@ -342,7 +342,7 @@ class MainActivity : Activity() {
     }
     /** The screen stays portrait; controls turn to follow the phone, so they are upright in landscape too. */
     private fun rotateUi(o: Int) {
-        val vs = mutableListOf<View>(ratioBtn, resBtn, fpsBtn, hdrBtn, flashBtn, gridBtn, proBtn, thumb, flipView, expBtn); vs += pills.map { it.first }
+        val vs = mutableListOf<View>(ratioBtn, resBtn, fpsBtn, hdrBtn, flashBtn, gridBtn, proBtn, thumb, flipView, expBtn, highSpeedTab); vs += pills.map { it.first }
         for (v in vs) { val c = v.rotation; val d = ((-o - c) % 360f + 540f) % 360f - 180f; v.animate().rotation(c + d).setDuration(250).start() }
     }
     private fun settingChip(label: String, value: () -> String, onClick: () -> Unit): TextView {
@@ -406,7 +406,7 @@ class MainActivity : Activity() {
         ratioBtn.visibility = if (video && vertical) View.GONE else View.VISIBLE
         grid.visibility = if (video && vertical && grid.style >= 2) View.GONE else View.VISIBLE
     }
-    private fun setVideo(v: Boolean) {
+    private fun openHighSpeedMode() {\n        if (engine.recording) return\n        val mainCameraId = engine.back.minByOrNull { abs(it.ratio - 1f) }?.logicalId\n        engine.close()\n        ui.postDelayed({\n            val intent = Intent(this, HighSpeed120Activity::class.java)\n            mainCameraId?.let { intent.putExtra(HighSpeed120Activity.EXTRA_CAMERA_ID, it) }\n            startActivity(intent)\n        }, 300)\n    }\n\n    private fun setVideo(v: Boolean) {
         if (engine.recording) return
         video = v; photoTab.setTextColor(if (v) dim else accent); videoTab.setTextColor(if (v) accent else dim)
         fpsBtn.visibility = if (v) View.VISIBLE else View.GONE; hdrBtn.visibility = if (v) View.GONE else View.VISIBLE
@@ -475,12 +475,12 @@ class MainActivity : Activity() {
     }
 
     private fun cur() = if (isFront) engine.front else activeLens
-    private fun loadFps(l: Lens) { val f = Prefs.fps(l).let { if (it == 60 && !engine.supports60(l)) 30 else it }.let { if (it in listOf(24, 30, 60, 120)) it else 30 }; engine.wantFps = f; fpsBtn.text = "${f}fps"; loadLook(l) }
+    private fun loadFps(l: Lens) { val f = Prefs.fps(l).let { if (it == 60 && !engine.supports60(l)) 30 else it }.let { if (it in listOf(24, 30, 60)) it else 30 }; engine.wantFps = f; fpsBtn.text = "${f}fps"; loadLook(l) }
     private fun toggleFps() {
         val l = cur() ?: return
         // Keep 120 selectable even when the public HAL metadata omits it: the engine
         // will try the constrained high-speed route, then the experimental manual route.
-        val n = when (engine.wantFps) { 30 -> 60; 60 -> 120; 120 -> 24; else -> 30 }
+        val n = when (engine.wantFps) { 30 -> 60; 60 -> 24; else -> 30 }
         engine.setFps(n); Prefs.setFps(l, n); fpsBtn.text = "${n}fps"
     }
     private fun flipCamera() {
