@@ -127,10 +127,10 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 c = Camera.open(id)
                 val p = c.parameters
                 val ranges = p.supportedPreviewFpsRange.orEmpty()
+                // Do not accept a variable 30–120fps range: the HAL may run it at 30fps.
+                // For the manual Camera1 path require a fixed 120000–120000 range.
                 val exactRange = ranges.firstOrNull { it[0] == 120000 && it[1] == 120000 }
-                val containingRange = exactRange ?: ranges
-                    .filter { it[1] >= 120000 }
-                    .maxByOrNull { it[0] }
+                val containingRange = exactRange
                 val size = p.supportedPreviewSizes.orEmpty().firstOrNull {
                     it.width == 1920 && (it.height == 1080 || it.height == 1088)
                 }
