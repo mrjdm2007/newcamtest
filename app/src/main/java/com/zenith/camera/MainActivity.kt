@@ -416,7 +416,9 @@ class MainActivity : Activity() {
             mainCameraId?.let { intent.putExtra(HighSpeed120Activity.EXTRA_CAMERA_ID, it) }
             startActivity(intent)
         }, 300)
-    }\n\n    private fun setVideo(v: Boolean) {
+    }
+
+    private fun setVideo(v: Boolean) {
         if (engine.recording) return
         video = v; photoTab.setTextColor(if (v) dim else accent); videoTab.setTextColor(if (v) accent else dim)
         fpsBtn.visibility = if (v) View.VISIBLE else View.GONE; hdrBtn.visibility = if (v) View.GONE else View.VISIBLE
