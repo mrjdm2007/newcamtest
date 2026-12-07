@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.Camera
 import android.media.CamcorderProfile
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
@@ -23,6 +25,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 @Suppress("DEPRECATION")
 class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
@@ -38,6 +41,8 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var surfaceReady = false
     private var uri: Uri? = null
     private var fd: android.os.ParcelFileDescriptor? = null
+    private var selectedFpsRange: IntArray? = null
+    private val validator = Executors.newSingleThreadExecutor()
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it[Manifest.permission.CAMERA] == true && surfaceReady) probe()
@@ -87,9 +92,15 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
         surfaceReady = true
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) probe()
     }
+
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
-        if (!recording) runCatching { camera?.stopPreview(); camera?.setPreviewDisplay(holder); camera?.startPreview() }
+        if (!recording) runCatching {
+            camera?.stopPreview()
+            camera?.setPreviewDisplay(holder)
+            camera?.startPreview()
+        }
     }
+
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         surfaceReady = false
         if (recording) stopRec()
@@ -105,8 +116,8 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
     @SuppressLint("MissingPermission")
     private fun probe() {
         if (!surfaceReady || camera != null || isFinishing) return
-        status.text = "Checking Camera1 rear-camera FPS ranges and recording profiles…"
-        var report = "No Camera1 rear camera exposed a usable 1080p120 profile."
+        status.text = "Checking rear camera recording profiles and 120fps ranges…"
+        var report = "No Camera1 rear camera exposed a usable 1080p120 path."
         for (id in 0 until Camera.getNumberOfCameras()) {
             val info = Camera.CameraInfo()
             Camera.getCameraInfo(id, info)
@@ -116,27 +127,32 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 c = Camera.open(id)
                 val p = c.parameters
                 val ranges = p.supportedPreviewFpsRange.orEmpty()
-                val fixed120 = ranges.any { it[0] == 120000 && it[1] == 120000 }
+                val exactRange = ranges.firstOrNull { it[0] == 120000 && it[1] == 120000 }
+                val containingRange = exactRange ?: ranges
+                    .filter { it[1] >= 120000 }
+                    .maxByOrNull { it[0] }
                 val size = p.supportedPreviewSizes.orEmpty().firstOrNull {
                     it.width == 1920 && (it.height == 1080 || it.height == 1088)
                 }
                 val high = if (CamcorderProfile.hasProfile(id, CamcorderProfile.QUALITY_HIGH_SPEED_1080P))
                     runCatching { CamcorderProfile.get(id, CamcorderProfile.QUALITY_HIGH_SPEED_1080P) }.getOrNull()
                 else null
-                val native120 = high != null && high.videoFrameRate == 120 &&
+                val native120 = high != null && high.videoFrameRate >= 100 &&
                     high.videoFrameWidth == 1920 && (high.videoFrameHeight == 1080 || high.videoFrameHeight == 1088)
                 val normal = if (CamcorderProfile.hasProfile(id, CamcorderProfile.QUALITY_1080P))
                     runCatching { CamcorderProfile.get(id, CamcorderProfile.QUALITY_1080P) }.getOrNull()
                 else null
-                val manual = fixed120 && size != null && normal != null
-                report = "Camera1 rear #" + id + " · ranges " +
-                    ranges.joinToString { (it[0] / 1000).toString() + "–" + (it[1] / 1000) } +
-                    " · 1080p preview " + (size != null) + " · high-speed profile " +
-                    (high?.videoFrameRate?.toString() ?: "none")
+                // Manual path is only an experiment: a preview range containing 120 does not prove
+                // that MediaRecorder receives 120 distinct sensor frames. The saved file is checked.
+                val manual = !native120 && containingRange != null && size != null && normal != null
+                report = "Rear #" + id +
+                    " · preview ranges " + ranges.joinToString { (it[0] / 1000).toString() + "–" + (it[1] / 1000) } +
+                    " · 1080p preview " + (size != null) +
+                    " · high-speed profile " + (high?.videoFrameRate?.toString() ?: "none")
                 if (native120 || manual) {
                     if (size != null) p.setPreviewSize(size.width, size.height)
                     p.setRecordingHint(true)
-                    if (manual) p.setPreviewFpsRange(120000, 120000)
+                    if (containingRange != null) p.setPreviewFpsRange(containingRange[0], containingRange[1])
                     c.parameters = p
                     c.setPreviewDisplay(surface.holder)
                     c.startPreview()
@@ -144,8 +160,11 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                     legacyId = id
                     profile = if (native120) high else normal
                     manual120 = !native120
+                    selectedFpsRange = containingRange
                     status.text = "Camera1 #" + id + " ready · " +
-                        if (native120) "native high-speed 1080p120 profile" else "fixed 120fps range + 1080p profile"
+                        if (native120) "high-speed recording profile " + high!!.videoFrameRate + "fps"
+                        else "experimental 120-capable preview range " +
+                            (containingRange!![0] / 1000) + "–" + (containingRange[1] / 1000) + "fps"
                     ready(true)
                     return
                 }
@@ -155,7 +174,7 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                 report += " · probe error: " + (e.message ?: "unknown")
             }
         }
-        status.text = report + " · no compatible mode found."
+        status.text = report + " · no candidate found."
         ready(false)
     }
 
@@ -163,7 +182,7 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
         val cam = camera ?: return
         val prof = profile ?: return
         try {
-            val name = "ZEN_CAMERA1_120_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+            val name = "ZEN_1080P120_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -172,6 +191,7 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
             uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
             fd = uri?.let { contentResolver.openFileDescriptor(it, "w") }
                 ?: throw IllegalStateException("Could not create output file")
+
             val mr = MediaRecorder()
             recorder = mr
             cam.unlock()
@@ -179,7 +199,15 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
             val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (hasMic) mr.setAudioSource(MediaRecorder.AudioSource.MIC)
             mr.setVideoSource(MediaRecorder.VideoSource.CAMERA)
-            if (manual120) {
+
+            if (!manual120) {
+                // Start with the OEM's high-speed profile, then explicitly pin the requested output
+                // geometry and frame rate instead of relying on profile defaults being preserved.
+                mr.setProfile(prof)
+                mr.setVideoSize(1920, prof.videoFrameHeight)
+                mr.setVideoFrameRate(prof.videoFrameRate)
+                mr.setVideoEncodingBitRate(maxOf(prof.videoBitRate, 40_000_000))
+            } else {
                 mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 mr.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
                 mr.setVideoSize(1920, 1080)
@@ -190,16 +218,17 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
                     mr.setAudioEncodingBitRate(128_000)
                     mr.setAudioSamplingRate(48_000)
                 }
-            } else mr.setProfile(prof)
+            }
             mr.setOutputFile(fd!!.fileDescriptor)
             mr.setPreviewDisplay(surface.holder.surface)
             mr.prepare()
             mr.start()
             recording = true
             ready(true)
-            status.text = "Recording · Camera1 · requested 1920×1080 at 120fps"
+            status.text = "Recording · requested 1920×1080 at 120fps · " +
+                if (manual120) "experimental Camera1 path" else "OEM high-speed profile"
         } catch (e: Throwable) {
-            status.text = "Camera1 recorder rejected this mode: " + (e.message ?: e.javaClass.simpleName)
+            status.text = "Recorder rejected this mode: " + (e.message ?: e.javaClass.simpleName)
             runCatching { recorder?.reset(); recorder?.release() }
             recorder = null
             runCatching { camera?.lock(); camera?.startPreview() }
@@ -212,33 +241,104 @@ class Camera1HighSpeedActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun stopRec() {
         if (!recording) return
         recording = false
-        status.text = "Finalizing recording…"
+        status.text = "Finalizing video…"
+        var stopped = false
         try {
             recorder?.stop()
-            Toast.makeText(this, "Saved to DCIM/Camera", Toast.LENGTH_SHORT).show()
-            status.text = "Saved. Check the file's actual frame rate before editing."
+            stopped = true
         } catch (e: Throwable) {
-            status.text = "Recorder failed to finalize: " + (e.message ?: "unknown")
+            status.text = "Recorder could not finalize: " + (e.message ?: "unknown")
             uri?.let { runCatching { contentResolver.delete(it, null, null) } }
         } finally {
-            runCatching { recorder?.reset(); recorder?.release() }; recorder = null
+            runCatching { recorder?.reset(); recorder?.release() }
+            recorder = null
             runCatching { camera?.lock(); camera?.startPreview() }
-            fd?.close(); fd = null; uri = null
+            fd?.close()
+            fd = null
             ready(camera != null)
+        }
+        val saved = uri
+        if (stopped && saved != null) {
+            status.text = "Saved · measuring encoded frames…"
+            validator.execute { validateSavedVideo(saved) }
+        } else {
+            uri = null
+        }
+    }
+
+    private fun validateSavedVideo(saved: Uri) {
+        var frameCount = 0L
+        var firstUs = -1L
+        var lastUs = -1L
+        var nominalFps: Int? = null
+        var width: Int? = null
+        var height: Int? = null
+        var error: String? = null
+        val extractor = MediaExtractor()
+        try {
+            contentResolver.openFileDescriptor(saved, "r")!!.use { pfd ->
+                extractor.setDataSource(pfd.fileDescriptor)
+                val track = (0 until extractor.trackCount).firstOrNull { index ->
+                    extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                } ?: throw IllegalStateException("No video track found in saved MP4")
+                extractor.selectTrack(track)
+                val format = extractor.getTrackFormat(track)
+                if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) nominalFps = format.getInteger(MediaFormat.KEY_FRAME_RATE)
+                if (format.containsKey(MediaFormat.KEY_WIDTH)) width = format.getInteger(MediaFormat.KEY_WIDTH)
+                if (format.containsKey(MediaFormat.KEY_HEIGHT)) height = format.getInteger(MediaFormat.KEY_HEIGHT)
+                while (true) {
+                    val pts = extractor.sampleTime
+                    if (pts < 0) break
+                    if (firstUs < 0) firstUs = pts
+                    lastUs = pts
+                    frameCount++
+                    if (!extractor.advance()) break
+                }
+            }
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
+        } finally {
+            extractor.release()
+        }
+
+        val elapsedUs = if (firstUs >= 0 && lastUs > firstUs) lastUs - firstUs else 0L
+        val measuredFps = if (elapsedUs > 0) (frameCount - 1).toDouble() * 1_000_000.0 / elapsedUs else 0.0
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            uri = null
+            if (error != null) {
+                status.text = "Saved, but frame validation failed: " + error
+            } else {
+                val result = String.format(Locale.US, "%.1f", measuredFps)
+                val verdict = if (measuredFps in 115.0..125.0) "120fps file verified"
+                    else "NOT 120fps"
+                status.text = "MP4 check: " + verdict + " · " + result + " measured fps · " +
+                    frameCount + " frames · " + width + "×" + height +
+                    " · track reports " + (nominalFps?.toString() ?: "unknown") + "fps"
+                Toast.makeText(this, verdict + " (" + result + "fps)", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     private fun releaseCamera() {
         runCatching { camera?.stopPreview(); camera?.release() }
-        camera = null; profile = null; legacyId = -1; ready(false)
+        camera = null
+        profile = null
+        legacyId = -1
+        selectedFpsRange = null
+        ready(false)
     }
+
     override fun onPause() {
         if (recording) stopRec()
         releaseCamera()
         super.onPause()
     }
+
     override fun onDestroy() {
-        runCatching { recorder?.release() }; fd?.close()
+        runCatching { recorder?.release() }
+        fd?.close()
+        validator.shutdown()
         super.onDestroy()
     }
 }
