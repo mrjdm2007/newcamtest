@@ -475,10 +475,12 @@ class MainActivity : Activity() {
     }
 
     private fun cur() = if (isFront) engine.front else activeLens
-    private fun loadFps(l: Lens) { val f = Prefs.fps(l).let { if (it == 60 && !engine.supports60(l)) 30 else it }; engine.wantFps = f; fpsBtn.text = "${f}fps"; loadLook(l) }
+    private fun loadFps(l: Lens) { val f = Prefs.fps(l).let { if (it == 60 && !engine.supports60(l)) 30 else it }.let { if (it in listOf(24, 30, 60, 120)) it else 30 }; engine.wantFps = f; fpsBtn.text = "${f}fps"; loadLook(l) }
     private fun toggleFps() {
         val l = cur() ?: return
-        val n = when (engine.wantFps) { 30 -> if (engine.supports60(l)) 60 else 24; 60 -> 24; else -> 30 }
+        // Keep 120 selectable even when the public HAL metadata omits it: the engine
+        // will try the constrained high-speed route, then the experimental manual route.
+        val n = when (engine.wantFps) { 30 -> 60; 60 -> 120; 120 -> 24; else -> 30 }
         engine.setFps(n); Prefs.setFps(l, n); fpsBtn.text = "${n}fps"
     }
     private fun flipCamera() {
