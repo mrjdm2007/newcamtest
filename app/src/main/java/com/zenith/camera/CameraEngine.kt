@@ -50,6 +50,10 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
     private var surface: Surface? = null; private var reader: ImageReader? = null
     private var recorder: MediaRecorder? = null; private var recPfd: ParcelFileDescriptor? = null; private var recUri: Uri? = null
     private var recStarted = false; private var gen = 0
+    // 120-fps mode: use the constrained high-speed API when advertised; otherwise
+    // attempt a manual-sensor request in a regular session and log the actual result.
+    private var highSpeedActive = false; private var manual120Active = false
+    private var lastFpsLog = 0L
     private var lens: Lens? = null; private var zoom = 1f; private var ev = 0; private var af: MeteringRectangle? = null
     private var ratio = 0; private var mode = Mode.PHOTO; private var resIdx = 0; private var uhd = false
     private var isoManual = 0; private var shutNs = 0L; private var wb = 0; private var mf = false; private var focus = 0f
@@ -80,9 +84,21 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
     /** Microphone level 0..32767 while recording (for the on-screen meter). */
     fun audioLevel(): Int = if (recording && recStarted) runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0) else 0
     fun supports60(l: Lens): Boolean {
-        fun has(id: String) = cm.getCameraCharacteristics(id).get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.any { it.upper >= 60 }
-        return has(l.logicalId) == true && (l.physicalId?.let { runCatching { has(it) }.getOrNull() } ?: true)
+        val rs = chars(l).get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: return false
+        return rs.any { it.upper >= 60 }
     }
+    /** Publicly advertised constrained high-speed 1080p mode, if the HAL exposes one. */
+    fun highSpeed120Range(l: Lens): Range<Int>? = runCatching {
+        val map = g(l, CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@runCatching null
+        val size = Size(1920, 1080)
+        if (!map.highSpeedVideoSizes.contains(size)) return@runCatching null
+        map.getHighSpeedVideoFpsRangesFor(size)
+            .filter { it.upper == 120 && it.lower >= 30 }
+            .maxByOrNull { it.lower }
+    }.getOrNull()
+    fun hasManualSensor(l: Lens): Boolean =
+        chars(l).get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
     fun isoRange(l: Lens): Range<Int>? = g(l, CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
     fun shutRange(l: Lens): Range<Long>? = g(l, CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
     fun minFocus(l: Lens): Float = g(l, CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
@@ -149,7 +165,19 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
         val st = tv.surfaceTexture ?: return
         val (rw, rh) = RT[eff()]
         val map = g(l, CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
-        val ps = map.getOutputSizes(SurfaceTexture::class.java).let { a -> a.filter { it.width * rh == it.height * rw && it.width <= previewMax }.maxByOrNull { it.width } ?: a.first() }
+        val wants120 = mode == Mode.VIDEO && recording && wantFps == 120
+        val hsSize = Size(1920, 1080)
+        val hsRange = if (wants120) highSpeed120Range(l) else null
+        val previewSizes = map.getOutputSizes(SurfaceTexture::class.java)
+        highSpeedActive = wants120 && hsRange != null && previewSizes.contains(hsSize)
+        manual120Active = wants120 && !highSpeedActive
+        val ps = if (highSpeedActive) hsSize else
+            previewSizes.filter { it.width * rh == it.height * rw && it.width <= previewMax }
+                .maxByOrNull { it.width } ?: previewSizes.first()
+        if (wants120) {
+            DebugLog.w("120fps path: highSpeed=$highSpeedActive range=$hsRange manualSensor=${hasManualSensor(l)} preview=${ps.width}x${ps.height}")
+            if (manual120Active && !hasManualSensor(l)) DebugLog.w("120fps WARNING: HAL has no MANUAL_SENSOR capability; only a best-effort recorder/request override is possible")
+        }
         st.setDefaultBufferSize(ps.width, ps.height); onPreview(ps)
         val sf = Surface(st); surface = sf
         val outs = mutableListOf(sf)
@@ -163,19 +191,28 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
             }, h)
             reader = r; outs += r.surface
         } else if (recording) outs += recorder!!.surface
-        val cfg = outs.map { s -> OutputConfiguration(s).apply { l.physicalId?.let { setPhysicalCameraId(it) } } }
+        val stateCallback = object : CameraCaptureSession.StateCallback() {
+            override fun onConfigured(s: CameraCaptureSession) {
+                if (my != gen) return s.close()
+                sess = s; repeat(); onSession()
+                if (recording && !recStarted) try { recorder?.start(); recStarted = true; onRecording(true) }
+                catch (e: Exception) { DebugLog.w("rec start: ${e.message}"); onError("Recording failed to start"); finishRec(true) }
+            }
+            override fun onConfigureFailed(s: CameraCaptureSession) { onError("Configuration failed"); if (recording) finishRec(true) }
+        }
         try {
-            d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, cfg, { h.post(it) },
-                object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(s: CameraCaptureSession) {
-                        if (my != gen) return s.close()
-                        sess = s; repeat(); onSession()
-                        if (recording && !recStarted) try { recorder?.start(); recStarted = true; onRecording(true) }
-                        catch (e: Exception) { DebugLog.w("rec start: ${e.message}"); onError("Recording failed to start"); finishRec(true) }
-                    }
-                    override fun onConfigureFailed(s: CameraCaptureSession) { onError("Configuration failed"); if (recording) finishRec(true) }
-                }))
-        } catch (e: Exception) { onError("Session failed: ${e.message}") }
+            if (highSpeedActive) {
+                // Constrained high-speed requires matching preview/encoder output sizes.
+                d.createConstrainedHighSpeedCaptureSession(outs, stateCallback, h)
+            } else {
+                val cfg = outs.map { surface -> OutputConfiguration(surface).apply { l.physicalId?.let { setPhysicalCameraId(it) } } }
+                d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, cfg, { h.post(it) }, stateCallback))
+            }
+        } catch (e: Exception) {
+            DebugLog.w("session failed (highSpeed=$highSpeedActive manual120=$manual120Active): ${e.message}")
+            onError("Session failed: ${e.message}")
+            if (recording) finishRec(true)
+        }
     }
 
     /** Photos get the Look baked in; HDR combines the normal and under-exposed frames (Ultra HDR on Android 14+). */
@@ -223,7 +260,22 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
     private fun base(b: CaptureRequest.Builder, l: Lens) {
         val rs = chars(l).get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray<Range<Int>>()
         val t = if (mode == Mode.VIDEO) wantFps else 30
-        (rs.filter { it.upper == t }.maxByOrNull { it.lower } ?: rs.filter { it.upper == 30 }.maxByOrNull { it.lower })?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        if (highSpeedActive) {
+            highSpeed120Range(l)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        } else if (recording && wantFps == 120 && manual120Active && hasManualSensor(l)) {
+            // Experimental manual override: 120 sensor periods/sec, with a short
+            // exposure to leave readout margin. HAL acceptance is verified from results.
+            val frameNs = 8_333_333L
+            val iso = (lastIso.takeIf { it > 0 } ?: 800).coerceIn(isoRange(l)?.lower ?: 100, isoRange(l)?.upper ?: 3200)
+            val exposureNs = minOf(frameNs / 2, shutRange(l)?.upper ?: frameNs / 2)
+            b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            b.set(CaptureRequest.SENSOR_FRAME_DURATION, frameNs)
+            b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
+            b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            rs.firstOrNull { it.upper == 120 }?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        } else {
+            (rs.filter { it.upper == t }.maxByOrNull { it.lower } ?: rs.filter { it.upper == 30 }.maxByOrNull { it.lower })?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        }
         b.set(CaptureRequest.SCALER_CROP_REGION, crop(l))
         ae(b, l)
         if (chars(l).get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)?.contains(1) == true) b.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, 1)
@@ -261,13 +313,27 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
                 }
             }
             val n = System.currentTimeMillis()
+            val frameDuration = res.get(CaptureResult.SENSOR_FRAME_DURATION)
+            if (wantFps == 120 && recording && n - lastFpsLog > 1000) {
+                lastFpsLog = n
+                DebugLog.w("120fps result: frameDurationNs=$frameDuration exposureNs=$lastNs iso=$lastIso")
+            }
             if (n - lastRd > 250) { lastRd = n; onReadout(lastIso, lastNs, lastFocusD) }
         }
     }
 
     private fun repeat() {
         val s = sess ?: return
-        try { builder()?.let { s.setRepeatingRequest(it.build(), cb, h) } } catch (e: Exception) { DebugLog.w("repeat failed: ${e.message}") }
+        try {
+            builder()?.let { b ->
+                val request = b.build()
+                if (s is CameraConstrainedHighSpeedCaptureSession) {
+                    s.setRepeatingBurst(s.createHighSpeedRequestList(request), cb, h)
+                } else {
+                    s.setRepeatingRequest(request, cb, h)
+                }
+            }
+        } catch (e: Exception) { DebugLog.w("repeat failed: ${e.message}") }
     }
 
     /** nx, ny: tap position normalised within the portrait preview. */
@@ -326,7 +392,7 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
             mr.setVideoEncoder(if (big) MediaRecorder.VideoEncoder.HEVC else MediaRecorder.VideoEncoder.H264)
             if (audio) { mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); mr.setAudioEncodingBitRate(128000); mr.setAudioSamplingRate(44100) }
             mr.setVideoSize(vs.width, vs.height); mr.setVideoFrameRate(wantFps)
-            mr.setVideoEncodingBitRate(if (big) (if (wantFps > 30) 80_000_000 else 60_000_000) else (if (wantFps > 30) 28_000_000 else 20_000_000))
+            mr.setVideoEncodingBitRate(if (wantFps == 120) 45_000_000 else if (big) (if (wantFps > 30) 80_000_000 else 60_000_000) else (if (wantFps > 30) 28_000_000 else 20_000_000))
             mr.setOrientationHint(rot(l)); mr.prepare()
             if (isoManual == 0 && shutNs == 0L && lastNs > 0) { lockIso = lastIso; lockNs = lastNs; lockEv = ev } else lockNs = 0   // exposure locks at record start
             recorder = mr; recording = true; startSession()
@@ -339,7 +405,7 @@ class CameraEngine(private val ctx: Context, private val tv: TextureView, privat
 
     private fun finishRec(restart: Boolean) {
         val r = recorder; val u = recUri
-        recording = false; lockNs = 0
+        recording = false; lockNs = 0; highSpeedActive = false; manual120Active = false
         runCatching { sess?.stopRepeating(); sess?.abortCaptures() }
         if (recStarted) runCatching { r?.stop() }.onFailure { DebugLog.w("stop failed: ${it.message}") }
         recStarted = false; r?.release(); recorder = null; runCatching { recPfd?.close() }; recPfd = null; recUri = null
