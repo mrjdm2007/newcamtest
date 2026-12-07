@@ -88,11 +88,11 @@ class CodecMethodLabActivity : Activity() {
             val caps=runCatching{i.getCapabilitiesForType(c.mime)}.getOrNull()?:continue
             val v=caps.videoCapabilities?:continue
             if(!runCatching{v.areSizeAndRateSupported(1920,1080,120.0)}.getOrDefault(false))continue
-            if(c.mode!=null&&c.mode !in caps.encoderCapabilities.bitrateModes)continue
+            if(c.mode!=null&&!caps.encoderCapabilities.isBitrateModeSupported(c.mode))continue
             if(c.profile!=null&&caps.profileLevels.none{it.profile==c.profile})continue
             return i
         }
-        error("No matching "+(if(c.software)"software "else"hardware ")+c.mime+" encoder advertises 1080p120 and requested settings")
+        error("No matching "+(if (c.software) "software " else "hardware ")+c.mime+" encoder advertises 1080p120 and requested settings")
     }
     private fun makeOutput(){
         val v=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,"ZEN_CODEC_M"+method+"_"+System.currentTimeMillis()+".mp4");put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");put(MediaStore.MediaColumns.RELATIVE_PATH,"DCIM/Camera")}
@@ -135,12 +135,12 @@ class CodecMethodLabActivity : Activity() {
     private fun stopRec(){if(!recording.compareAndSet(true,false))return;runCatching{session?.stopRepeating();session?.abortCaptures()};runCatching{codec?.signalEndOfInputStream()};button.isEnabled=false;status.text="Finalizing and measuring encoded samples…"}
     private fun finishOutput(){
         val saved=uri
-        runCatching{if(muxerStarted)muxer?.stop()}
+        runCatching{if(muxerStarted)muxer?.stop()};muxerStarted=false
         cleanup(false);button.text="●";button.isEnabled=camera!=null
         if(saved!=null)status.text="Saved · "+measure(saved)
     }
     private fun measure(u:Uri):String{
-        val ex=MediaExtractor();return try{contentResolver.openFileDescriptor(u,"r")!!.use{ex.setDataSource(it.fileDescriptor)};val i=(0 until ex.trackCount).firstOrNull{ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true}?:return "no video track";val f=ex.getTrackFormat(i);ex.selectTrack(i);var n=0L;var a=-1L;var z=-1L;while(true){val t=ex.sampleTime;if(t<0)break;if(a<0)a=t;z=t;n++;if(!ex.advance())break};val fps=if(n>1&&z>a)(n-1)*1_000_000.0/(z-a)else 0.0;"samples=$n · measured=%.2f fps · track="+(if(f.containsKey(MediaFormat.KEY_FRAME_RATE))f.getInteger(MediaFormat.KEY_FRAME_RATE)else"unspecified")+" · "+f.getInteger(MediaFormat.KEY_WIDTH)+"x"+f.getInteger(MediaFormat.KEY_HEIGHT)}catch(t:Throwable){"VALIDATION: "+t.message}finally{ex.release()}
+        val ex=MediaExtractor();return try{contentResolver.openFileDescriptor(u,"r")!!.use{ex.setDataSource(it.fileDescriptor)};val i=(0 until ex.trackCount).firstOrNull{ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true}?:return "no video track";val f=ex.getTrackFormat(i);ex.selectTrack(i);var n=0L;var a=-1L;var z=-1L;while(true){val t=ex.sampleTime;if(t<0)break;if(a<0)a=t;z=t;n++;if(!ex.advance())break};val fps=if(n>1&&z>a)(n-1)*1_000_000.0/(z-a)else 0.0;"samples=$n · measured=%.2f fps · track="+(if(f.containsKey(MediaFormat.KEY_FRAME_RATE))f.getInteger(MediaFormat.KEY_FRAME_RATE)else "unspecified")+" · "+f.getInteger(MediaFormat.KEY_WIDTH)+"x"+f.getInteger(MediaFormat.KEY_HEIGHT)}catch(t:Throwable){"VALIDATION: "+t.message}finally{ex.release()}
     }
     private fun cleanup(delete:Boolean){
         recording.set(false);runCatching{session?.close()};session=null;runCatching{codec?.stop()};runCatching{codec?.release()};codec=null;runCatching{input?.release()};input=null
